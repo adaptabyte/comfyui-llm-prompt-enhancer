@@ -7,6 +7,7 @@ No dependencies beyond what ComfyUI already ships (requests, numpy, PIL).
 
 import base64
 import io
+import json
 import re
 
 import numpy as np
@@ -63,6 +64,8 @@ class LLMPromptEnhancer:
                 "api_key": ("STRING", {"default": "", "tooltip": "Bearer token if the endpoint needs one"}),
                 "max_image_px": ("INT", {"default": 1024, "min": 0, "max": 8192, "tooltip": "Downscale longest side before sending; 0 = send original size"}),
                 "timeout_sec": ("INT", {"default": 180, "min": 5, "max": 3600}),
+                "reasoning_effort": (["default", "disabled", "low", "medium", "high"], {"default": "default", "tooltip": "disabled sends enable_thinking=false (Qwen3/GLM-style templates); low/medium/high send reasoning_effort (gpt-oss-style). Which works depends on the model's chat template"}),
+                "extra_params": ("STRING", {"multiline": True, "default": "", "tooltip": "JSON merged into the request body, e.g. {\"top_k\": 40} or {\"chat_template_kwargs\": {\"thinking_budget\": 512}}. Overrides other fields"}),
             },
         }
 
@@ -73,7 +76,8 @@ class LLMPromptEnhancer:
     DESCRIPTION = "Enhance a prompt (optionally with image context) via any OpenAI-compatible LLM endpoint."
 
     def enhance(self, api_url, model, instructions, prompt, temperature, max_tokens, seed,
-                image=None, text_input=None, api_key="", max_image_px=1024, timeout_sec=180):
+                image=None, text_input=None, api_key="", max_image_px=1024, timeout_sec=180,
+                reasoning_effort="default", extra_params=""):
         user_text = "\n".join(t.strip() for t in (text_input, prompt) if t and t.strip())
         if not user_text and image is None:
             raise ValueError("LLM Prompt Enhancer: provide a prompt, a text_input connection, or an image.")
@@ -100,6 +104,24 @@ class LLMPromptEnhancer:
             "max_tokens": max_tokens,
             "seed": seed & 0x7FFFFFFF,
         }
+        if reasoning_effort == "disabled":
+            # Flag name varies by template: Qwen3/GLM use enable_thinking, DeepSeek uses thinking
+            payload["chat_template_kwargs"] = {"enable_thinking": False, "thinking": False}
+        elif reasoning_effort != "default":
+            payload["reasoning_effort"] = reasoning_effort
+            payload["chat_template_kwargs"] = {"reasoning_effort": reasoning_effort}
+        if extra_params.strip():
+            try:
+                extra = json.loads(extra_params)
+            except json.JSONDecodeError as e:
+                raise ValueError(f"LLM Prompt Enhancer: extra_params is not valid JSON: {e}") from e
+            if not isinstance(extra, dict):
+                raise ValueError("LLM Prompt Enhancer: extra_params must be a JSON object")
+            for k, v in extra.items():
+                if k == "chat_template_kwargs" and isinstance(payload.get(k), dict) and isinstance(v, dict):
+                    payload[k].update(v)
+                else:
+                    payload[k] = v
         headers = {"Content-Type": "application/json"}
         if api_key.strip():
             headers["Authorization"] = "Bearer " + api_key.strip()

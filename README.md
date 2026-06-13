@@ -32,6 +32,8 @@ Restart ComfyUI. The node appears under **Add Node → text → llm → LLM Prom
 | `api_key` | string (optional) | Bearer token if the endpoint needs one |
 | `max_image_px` | int | Downscale longest side before sending (default 1024, `0` = original size) |
 | `timeout_sec` | int | Request timeout |
+| `reasoning_effort` | dropdown (optional) | `disabled` sends `chat_template_kwargs: {enable_thinking: false}` (Qwen3/GLM-style templates); `low`/`medium`/`high` send `reasoning_effort` (gpt-oss-style). Which works depends on the model's chat template; `default` sends nothing |
+| `extra_params` | string (optional) | JSON object merged into the request body, e.g. `{"top_k": 40}` or `{"chat_template_kwargs": {"thinking_budget": 512}}` — escape hatch for any backend-specific field |
 
 ## Output
 
@@ -44,3 +46,8 @@ llama.cpp routes thinking tokens to a separate `reasoning_content` field. The
 node handles this: if generation is cut off mid-reasoning it raises a clear
 "increase max_tokens" error, and if a chat template misroutes the final answer
 into `reasoning_content` it falls back to the stripped reasoning text.
+
+For prompt enhancement, thinking is rarely worth the latency — setting
+`reasoning_effort` to `disabled` is typically several times faster with
+comparable output quality. To turn thinking off globally instead, launch
+llama-server with `--reasoning-budget 0`.
